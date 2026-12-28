@@ -40,6 +40,20 @@ def _decode_unverified_payload(raw_token: str) -> dict:
         raise ValueError(f"malformed test-mode token: {exc}") from exc
 
 
+def require_nutfes_email(payload: dict) -> str:
+    """Returns the lower-cased email address of an already verified ID token
+    payload. Raises UnauthorizedError if it's missing, unverified, or doesn't
+    match the executive-committee format. Shared with app/keycloak_auth.py."""
+    email = (payload.get("email") or "").lower()
+    if not email or not payload.get("email_verified"):
+        raise UnauthorizedError("Google account email is missing or unverified")
+
+    if not NUTFES_EMAIL_PATTERN.match(email):
+        raise UnauthorizedError("メールアドレスの形式が実行委員の規則に合致しません")
+
+    return email
+
+
 def verify_google_id_token(raw_token: str) -> str:
     """Verifies signature/audience/expiry against Google, then enforces the
     NUTFes email format. Returns the verified, lower-cased email address.
@@ -53,14 +67,7 @@ def verify_google_id_token(raw_token: str) -> str:
     except ValueError as exc:
         raise UnauthorizedError(f"invalid Google ID token: {exc}") from exc
 
-    email = (payload.get("email") or "").lower()
-    if not email or not payload.get("email_verified"):
-        raise UnauthorizedError("Google account email is missing or unverified")
-
-    if not NUTFES_EMAIL_PATTERN.match(email):
-        raise UnauthorizedError("メールアドレスの形式が実行委員の規則に合致しません")
-
-    return email
+    return require_nutfes_email(payload)
 
 
 def label_from_email(email: str) -> str:

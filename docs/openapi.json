@@ -2364,7 +2364,7 @@
     "securitySchemes": {
       "AdminAccessToken": {
         "type": "http",
-        "description": "Admin console access token (from /auth/google)",
+        "description": "Admin console access token (from /auth/google), or a Keycloak ID token when KC_PUBLIC_URL is set",
         "scheme": "bearer"
       },
       "APIKeyHeader": {
@@ -2375,7 +2375,7 @@
       },
       "GoogleIdToken": {
         "type": "http",
-        "description": "Google ID token (Sign In With Google)",
+        "description": "Google ID token (Sign In With Google), or a Keycloak ID token when KC_PUBLIC_URL is set",
         "scheme": "bearer"
       }
     }

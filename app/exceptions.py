@@ -18,3 +18,7 @@ class UnauthorizedError(DomainError):
 
 class ConflictError(DomainError):
     pass
+
+
+class ServiceUnavailableError(DomainError):
+    pass

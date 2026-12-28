@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import settings
-from app.exceptions import ConflictError, NotFoundError, UnauthorizedError
+from app.exceptions import ConflictError, NotFoundError, ServiceUnavailableError, UnauthorizedError
 from app.routers import admin_users, auth, devices, events, health, heartbeat, parking_lots
 from app.usecases.event_usecase import sweep_stale_queued_events
 
@@ -83,6 +83,11 @@ async def handle_unauthorized(request: Request, exc: UnauthorizedError) -> JSONR
 @app.exception_handler(ConflictError)
 async def handle_conflict(request: Request, exc: ConflictError) -> JSONResponse:
     return JSONResponse(status_code=409, content={"detail": exc.message})
+
+
+@app.exception_handler(ServiceUnavailableError)
+async def handle_service_unavailable(request: Request, exc: ServiceUnavailableError) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": exc.message})
 
 
 class UnhandledExceptionMiddleware(BaseHTTPMiddleware):

@@ -53,6 +53,16 @@ class Settings(BaseSettings):
     # .env.example / the default docker-compose.yml on purpose.
     google_auth_test_mode: bool = False
 
+    # NUTMEG common auth platform (Keycloak), see app/keycloak_auth.py. Empty
+    # means off: both consoles keep using Google Sign-In as above. Once set,
+    # they log in through Keycloak and nothing else is accepted from them — no
+    # raw Google ID tokens, no admin sessions of ours — so that disabling an
+    # account in Keycloak is enough to lock the person out here too.
+    kc_public_url: str = ""
+    # Only when this server reaches Keycloak at a different URL than browsers
+    # do (e.g. everything running in containers on one machine).
+    kc_internal_url: str = ""
+
     # Admin authentication (services/admin-web). Access tokens are short-lived JWTs
     # kept in memory by the frontend; refresh tokens are opaque, DB-backed, and
     # delivered only via an HttpOnly cookie.
@@ -67,6 +77,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def keycloak_enabled(self) -> bool:
+        return bool(self.kc_public_url)
 
 
 settings = Settings()

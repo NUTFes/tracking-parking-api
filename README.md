@@ -139,6 +139,33 @@ docker compose exec api python scripts/manage_admin_allowlist.py add 25.m.kitano
   サーバーは毎回Googleに再検証する（ステートレス）。Adminのような長期セッションを持つ必要が
   ないシンプルな操作のための設計。
 
+### 共通認証（Keycloak）でのログイン
+
+`KC_PUBLIC_URL` を設定すると、`admin-web` と `manager` のログインを
+[NUTMEG 共通認証基盤](https://github.com/hikahana/auth-poc-test/tree/main/keycloak)（Keycloak）に
+切り替えられる。既定は空で、その場合はここまでの説明のとおりに動く。Googleアカウントでログインすること、
+実行委員のメール形式、許可リストによる制限は、切り替えても変わらない。
+
+| 環境変数 | 内容 |
+|---|---|
+| `KC_PUBLIC_URL` | ブラウザから見たKeycloakのURL（例: `https://auth.example.org`）。空なら切り替えない |
+| `KC_INTERNAL_URL` | APIサーバーからは別のURLで届く場合だけ指定する（同じマシンのコンテナ同士など） |
+
+切り替えると次のように変わる（`app/keycloak_auth.py`・`app/deps.py`）:
+
+- どちらのコンソールも、KeycloakのIDトークンを `Authorization: Bearer <IDトークン>` として送る。
+  サーバーは毎回、署名・issuer・audience（`trapa-admin` / `trapa-manager`）・有効期限を検証する。
+  GoogleのIDトークンは受け付けない。
+- 管理者のAT/RTは発行しない（`POST /auth/google` と `POST /auth/refresh` は404）。IDトークンは5分で
+  切れ、Keycloakで無効にしたアカウントは更新できないので、無効化がそのままここにも効く。独自の
+  セッションを重ねると、その期限まで使えてしまう。
+- 許可リストは、ログイン時ではなく毎回のリクエストで照合する。登録のないアカウントは403。
+- Keycloakの公開鍵を取得できないときは503を返す（フロントエンドはログアウトしない）。鍵は5分間保持する。
+
+切り替えは `api`・`admin-web`・`manager` で同時に行う（フロントエンドはビルド時の
+`VITE_KC_PUBLIC_URL`）。その前に、クライアント `trapa-admin` と `trapa-manager` を共通認証基盤へ
+登録しておく（例は共通認証基盤の `terraform/terraform.tfvars.example`）。
+
 ### 本番運用時の注意
 
 - `.env` の `GOOGLE_CLIENT_ID` は実際のGoogle Cloud ConsoleのOAuthクライアントIDに変更する

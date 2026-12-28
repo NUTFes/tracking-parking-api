@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from app.auth import clear_refresh_cookie, set_refresh_cookie
 from app.config import settings
 from app.deps import get_current_admin_user
-from app.exceptions import UnauthorizedError
+from app.exceptions import NotFoundError, UnauthorizedError
 from app.models.admin_user import AdminUser
 from app.schemas.auth import GoogleLoginIn, TokenOut, UserOut
 from app.usecases.auth_usecase import AuthUsecase, get_auth_usecase
@@ -11,11 +11,24 @@ from app.usecases.auth_usecase import AuthUsecase, get_auth_usecase
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _require_google_login() -> None:
+    """Sessions of ours only exist with Google Sign-In. With Keycloak on, the
+    console sends Keycloak's token itself (see app.deps.get_current_admin_user),
+    so nothing here may hand out or renew a session."""
+    if settings.keycloak_enabled:
+        raise NotFoundError("共通認証（Keycloak）でのログインが有効なため使えません")
+
+
 def _token_response(access_token: str) -> TokenOut:
     return TokenOut(access_token=access_token, expires_in=settings.access_token_expire_minutes * 60)
 
 
-@router.post("/google", response_model=TokenOut, summary="管理者ログイン（Google SSO）")
+@router.post(
+    "/google",
+    response_model=TokenOut,
+    summary="管理者ログイン（Google SSO）",
+    dependencies=[Depends(_require_google_login)],
+)
 def login_with_google(
     payload: GoogleLoginIn,
     response: Response,
@@ -29,7 +42,12 @@ def login_with_google(
     return _token_response(access_token)
 
 
-@router.post("/refresh", response_model=TokenOut, summary="アクセストークン更新")
+@router.post(
+    "/refresh",
+    response_model=TokenOut,
+    summary="アクセストークン更新",
+    dependencies=[Depends(_require_google_login)],
+)
 def refresh(
     request: Request,
     response: Response,
