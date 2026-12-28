@@ -3,8 +3,9 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app import google_auth
+from app import google_auth, keycloak_auth
 from app.auth import decode_access_token
+from app.config import settings
 from app.database import get_db
 from app.models.admin_user import AdminUser
 from app.models.device import Device
@@ -17,7 +18,9 @@ from app.security import hash_token
 # getting them registered as OpenAPI security schemes (Swagger's padlock icon
 # and "Authorize" button, and per-endpoint `security` requirements).
 _bearer_scheme = HTTPBearer(
-    auto_error=False, scheme_name="AdminAccessToken", description="Admin console access token (from /auth/google)"
+    auto_error=False,
+    scheme_name="AdminAccessToken",
+    description="Admin console access token (from /auth/google), or a Keycloak ID token when KC_PUBLIC_URL is set",
 )
 _api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False, description="Edge device API key")
 # Distinct scheme_name from _bearer_scheme: both are structurally HTTPBearer,
@@ -25,7 +28,9 @@ _api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False, description="
 # Google, no session of ours), not our own JWT — keep them visually separate
 # in the OpenAPI/Swagger UI.
 _google_id_token_scheme = HTTPBearer(
-    auto_error=False, scheme_name="GoogleIdToken", description="Google ID token (Sign In With Google)"
+    auto_error=False,
+    scheme_name="GoogleIdToken",
+    description="Google ID token (Sign In With Google), or a Keycloak ID token when KC_PUBLIC_URL is set",
 )
 
 
@@ -55,9 +60,23 @@ def get_current_admin_user(
 ) -> AdminUser:
     """Resolves the logged-in admin user from a short-lived JWT access token
     (`Authorization: Bearer <token>`), issued by /auth/login or /auth/refresh.
-    Admin-console mutating/operational endpoints depend on this."""
+    Admin-console mutating/operational endpoints depend on this.
+
+    With Keycloak on, the token is Keycloak's ID token instead, and the
+    allow-list is checked right here on every request rather than once at
+    login."""
     if credentials is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Authorization header is required")
+
+    if settings.keycloak_enabled:
+        email = keycloak_auth.verify_keycloak_id_token(
+            credentials.credentials, client_id=keycloak_auth.ADMIN_CLIENT_ID
+        )
+        user = AdminUserRepository(db).get_by_email(email)
+        if user is None:
+            # 403, not 401: who they are is settled, logging in again won't help.
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="このアカウントは管理者として許可されていません")
+        return user
 
     try:
         payload = decode_access_token(credentials.credentials)
@@ -79,9 +98,15 @@ def get_current_general_user_label(
     mutating request re-verifies the token against Google — and there's no
     allow-list: any Google account matching the NUTFes executive-committee
     email format is accepted. Used only by the manual parking-count-adjustment
-    endpoint, which is intentionally lightweight."""
+    endpoint, which is intentionally lightweight. With Keycloak on, the token
+    is Keycloak's ID token instead; the rest is the same."""
     if credentials is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Google ID token is required")
 
-    email = google_auth.verify_google_id_token(credentials.credentials)
+    if settings.keycloak_enabled:
+        email = keycloak_auth.verify_keycloak_id_token(
+            credentials.credentials, client_id=keycloak_auth.MANAGER_CLIENT_ID
+        )
+    else:
+        email = google_auth.verify_google_id_token(credentials.credentials)
     return google_auth.label_from_email(email)
